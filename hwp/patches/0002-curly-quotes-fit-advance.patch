@@ -1,0 +1,32 @@
+diff --git a/src/renderer/svg.rs b/src/renderer/svg.rs
+index a737a03f..8b04777e 100644
+--- a/src/renderer/svg.rs
++++ b/src/renderer/svg.rs
+@@ -4032,6 +4032,14 @@ fn color_to_svg(color: u32) -> String {
+     format!("#{:02x}{:02x}{:02x}", r, g, b)
+ }
+ 
++/// 곡선 따옴표 ‘ ’ “ ”. 측정은 전각 글리프를 반각(또는 0.3em)으로 줄여 잡는데
++/// (`text_measurement.rs` 의 `is_halfwidth_punct`), 대체 글꼴(바탕·AppleMyungjo 등)은
++/// 전각 글리프를 그대로 그려 다음 글자와 겹친다 — 나라장터 R26BK01779744 「제2절 “12”」에서
++/// “ 가 1 위에 얹혔다. 측정이 잡은 폭에 눌러 그려 겹침만 없앤다(배치는 그대로).
++fn is_curly_quote(ch: char) -> bool {
++    matches!(ch, '\u{2018}' | '\u{2019}' | '\u{201C}' | '\u{201D}')
++}
++
+ fn svg_text_length_attrs(
+     cluster_str: &str,
+     cluster_advance: f64,
+@@ -4041,7 +4049,11 @@ fn svg_text_length_attrs(
+     if !fit_narrow_hangul
+         && !cluster_str
+             .chars()
+-            .any(|ch| ch.is_ascii_alphanumeric() || is_halfwidth_cjk_quote(ch))
++            .any(|ch| {
++                ch.is_ascii_alphanumeric()
++                    || is_halfwidth_cjk_quote(ch)
++                    || is_curly_quote(ch)
++            })
+     {
+         return String::new();
+     }

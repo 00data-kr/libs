@@ -1,0 +1,28 @@
+diff --git a/src/renderer/svg.rs b/src/renderer/svg.rs
+index 03d5da1f..dc876ae0 100644
+--- a/src/renderer/svg.rs
++++ b/src/renderer/svg.rs
+@@ -4056,6 +4056,15 @@ fn is_curly_quote(ch: char) -> bool {
+     matches!(ch, '\u{2018}' | '\u{2019}' | '\u{201C}' | '\u{201D}')
+ }
+ 
++/// [001mall] CJK 괄호 〈〉《》「」『』【】〔〕〖〗〘〙〚〛와 줄표 – — ―. 곡선 따옴표와 같은
++/// 결함 — 측정이 좁게 잡은 글자를 대체 글꼴은 전각으로 그려, 잉크가 오른쪽 절반에 있는 여는
++/// 괄호가 다음 글자 밑에 묻히고(나라장터 R26BK01777787 「〘법령·계약예규 등〙」의 〘) 줄표가
++/// 다음 숫자를 그었다(R26BK01777321 「1588—0800」이 「1588-θ800」처럼).
++/// 전각으로 잡힌 글자는 textLength 가 제 폭이라 그대로다.
++fn is_cjk_bracket(ch: char) -> bool {
++    matches!(ch, '\u{3008}'..='\u{3011}' | '\u{3014}'..='\u{301B}' | '\u{2013}'..='\u{2015}')
++}
++
+ fn svg_text_length_attrs(
+     cluster_str: &str,
+     cluster_advance: f64,
+@@ -4069,6 +4078,7 @@ fn svg_text_length_attrs(
+                 ch.is_ascii_alphanumeric()
+                     || is_halfwidth_cjk_quote(ch)
+                     || is_curly_quote(ch)
++                    || is_cjk_bracket(ch)
+             })
+     {
+         return String::new();

@@ -1,0 +1,29 @@
+diff --git a/src/renderer/svg.rs b/src/renderer/svg.rs
+index 8b04777e..03d5da1f 100644
+--- a/src/renderer/svg.rs
++++ b/src/renderer/svg.rs
+@@ -3400,7 +3400,23 @@ impl Renderer for SvgRenderer {
+             super::glyph_fit_positions(text, style, layout_positions, &char_positions);
+         let glyph_advance =
+             |char_idx: usize, cluster_str: &str| advance_in(&fit_positions, char_idx, cluster_str);
+-        let is_middle_dot = |cluster_str: &str| cluster_str == "\u{00B7}";
++        // [001mall] 한컴 문서의 다른 가운뎃점도 같은 원으로 그린다 — 자리는 원래 글자의
++        // advance 그대로라 배치가 안 바뀐다.
++        //  · ‧ HYPHENATION POINT 는 가운데 높이 점인데 대체 글꼴이 빈 글리프로 그려
++        //    「유‧무선」이 「유 무선」으로 읽혔다(나라장터 R26BK01783639).
++        //  · ․ ONE DOT LEADER 는 글꼴마다 다르다 — 한컴 PDF 에서 휴먼명조는 가운데 높이
++        //    (R26BK01774779 「입찰․낙찰」), 굴림은 바닥 점(R26BK01777787 「입찰․계약」)이다.
++        //    대체 글꼴(바탕)은 바닥 점이라 휴먼명조 문서가 「입찰.낙찰」로 읽혔다.
++        let one_dot_leader_is_middle = {
++            let primary =
++                super::style_resolver::primary_font_name(&style.font_family).trim_matches('\'');
++            primary.starts_with("휴먼") || primary.starts_with("Human")
++        };
++        let is_middle_dot = |cluster_str: &str| {
++            cluster_str == "\u{00B7}"
++                || cluster_str == "\u{2027}"
++                || (one_dot_leader_is_middle && cluster_str == "\u{2024}")
++        };
+         let dot_radius = font_size * super::render_tree::MIDDLE_DOT_RADIUS_EM;
+         let dot_cy_offset = -font_size * super::render_tree::MIDDLE_DOT_CY_OFFSET_EM;
+ 

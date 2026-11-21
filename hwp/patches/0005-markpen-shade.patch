@@ -1,0 +1,175 @@
+diff --git a/src/renderer/composer.rs b/src/renderer/composer.rs
+index c58d337a..706f67aa 100644
+--- a/src/renderer/composer.rs
++++ b/src/renderer/composer.rs
+@@ -1273,11 +1273,13 @@ fn compose_lines(para: &Paragraph) -> Vec<ComposedLine> {
+ 
+     let mut lines: Vec<ComposedLine> = Vec::new();
+     let line_seg_count = effective_line_seg_count(para);
++    let markpen_shapes = char_shapes_split_at_markpen(para);
+ 
+     for line_idx in 0..line_seg_count {
+         let line_seg = &para.line_segs[line_idx];
+         let space_metric = para.line_space_metric(line_idx);
+         let split_row_runs = |text: &str, start, end, offsets: &[u32], shapes: &[CharShapeRef]| {
++            let shapes = markpen_shapes.as_deref().unwrap_or(shapes);
+             let mut runs = split_by_char_shapes(text, start, end, offsets, shapes);
+             for run in &mut runs {
+                 run.space_metric = space_metric;
+@@ -1547,6 +1549,26 @@ pub(crate) fn utf16_range_to_text_range(
+ }
+ 
+ /// 줄 내 텍스트를 CharShapeRef 경계에 따라 다중 TextRun으로 분할한다.
++/// [001mall] 형광펜 경계에서도 run 을 끊도록 그 자리에 같은 글자 모양을 한 번 더 적는다.
++/// 칠은 배치가 끝난 뒤 `apply_markpen_shade` 가 run 단위로 입히므로 run 이 경계를
++/// 넘으면 안 된다. 형광펜이 없는 문단은 `None` — 종전 그대로다.
++fn char_shapes_split_at_markpen(para: &Paragraph) -> Option<Vec<CharShapeRef>> {
++    if para.markpen_marks.is_empty() || para.char_shapes.is_empty() {
++        return None;
++    }
++    let mut shapes = para.char_shapes.clone();
++    for mark in &para.markpen_marks {
++        let pos = mark.stream_position(para);
++        if shapes.iter().any(|s| s.start_pos == pos) {
++            continue;
++        }
++        let char_shape_id = find_active_char_shape(&para.char_shapes, pos);
++        shapes.push(CharShapeRef { start_pos: pos, char_shape_id });
++    }
++    shapes.sort_by_key(|s| s.start_pos);
++    Some(shapes)
++}
++
+ fn split_by_char_shapes(
+     line_text: &str,
+     text_start: usize,
+diff --git a/src/renderer/layout/paragraph_layout.rs b/src/renderer/layout/paragraph_layout.rs
+index c585b32a..e3268403 100755
+--- a/src/renderer/layout/paragraph_layout.rs
++++ b/src/renderer/layout/paragraph_layout.rs
+@@ -387,6 +387,53 @@ fn attach_horizontal_shaping_initial_lane(
+     Some(mapped.bbox_width_px)
+ }
+ 
++/// [001mall] 형광펜 구간 — (시작 글자, 끝 글자(제외), 색 ColorRef). 여는 표지 뒤 첫 닫는 표지까지.
++fn markpen_ranges(para: &Paragraph) -> Vec<(usize, usize, u32)> {
++    let mut out = Vec::new();
++    let mut open: Option<(usize, u32)> = None;
++    for mark in &para.markpen_marks {
++        match &mark.color {
++            Some(color) => {
++                let rgb = crate::parser::hwpx::utils::parse_color_str(color);
++                open = Some((mark.char_idx, rgb));
++            }
++            None => {
++                if let Some((start, rgb)) = open.take() {
++                    out.push((start, mark.char_idx, rgb));
++                }
++            }
++        }
++    }
++    if let Some((start, rgb)) = open {
++        out.push((start, usize::MAX, rgb));
++    }
++    out
++}
++
++/// [001mall] 구간 안에 통째로 든 이 문단의 글자 run 에 음영색을 준다.
++fn apply_markpen_shade(
++    node: &mut RenderNode,
++    para_index: usize,
++    cell_ctx: &Option<CellContext>,
++    ranges: &[(usize, usize, u32)],
++) {
++    if let RenderNodeType::TextRun(run) = &mut node.node_type {
++        if let (Some(start), Some(pi)) = (run.char_start, run.para_index) {
++            let end = start + run.text.chars().count();
++            if pi == para_index && run.cell_context == *cell_ctx && end > start {
++                if let Some(&(_, _, rgb)) =
++                    ranges.iter().find(|(s, e, _)| *s <= start && end <= *e)
++                {
++                    run.style.shade_color = rgb;
++                }
++            }
++        }
++    }
++    for child in node.children.iter_mut() {
++        apply_markpen_shade(child, para_index, cell_ctx, ranges);
++    }
++}
++
+ /// `RHWP_LAYOUT_DEBUG=1` 로 활성화되는 layout 디버그 로깅 여부.
+ /// Phase 1 (#517) — 본질 정정 (#467/#491/#496) 시 결함 측정·재현 자동화에 사용.
+ #[inline]
+@@ -4659,6 +4706,9 @@ impl LayoutEngine {
+         )
+     }
+ 
++    /// [001mall] 형광펜(`para.markpen_marks`)을 글자 음영으로 칠한다 — 종전에는 읽기만 하고
++    /// 그리지 않아 원본의 노란 강조가 통째로 빠졌다(나라장터 R26BK01776765).
++    /// run 은 조판 때 형광펜 경계에서 끊겨 있다(`char_shapes_split_at_markpen`).
+     pub(crate) fn layout_composed_paragraph_in_frame(
+         &self,
+         tree: &mut PageLayoutContext,
+@@ -4681,6 +4731,61 @@ impl LayoutEngine {
+         wrap_anchor: Option<&crate::renderer::pagination::WrapAnchorRef>,
+         physical_frame_rows: bool,
+         vertical_spacing: Option<ParagraphVerticalSpacing>,
++    ) -> f64 {
++        let first_child = col_node.children.len();
++        let y = self.layout_composed_paragraph_in_frame_unshaded(
++            tree,
++            col_node,
++            composed,
++            styles,
++            col_area,
++            y_start,
++            start_line,
++            end_line,
++            section_index,
++            para_index,
++            cell_ctx.clone(),
++            suppress_column_top_vpos_fallback,
++            is_last_cell_para,
++            first_line_x_offset,
++            multi_col_width_hu,
++            para,
++            bin_data_content,
++            wrap_anchor,
++            physical_frame_rows,
++            vertical_spacing,
++        );
++        if let Some(para) = para.filter(|p| !p.markpen_marks.is_empty()) {
++            let ranges = markpen_ranges(para);
++            for node in col_node.children.iter_mut().skip(first_child) {
++                apply_markpen_shade(node, para_index, &cell_ctx, &ranges);
++            }
++        }
++        y
++    }
++
++    fn layout_composed_paragraph_in_frame_unshaded(
++        &self,
++        tree: &mut PageLayoutContext,
++        col_node: &mut RenderNode,
++        composed: &ComposedParagraph,
++        styles: &ResolvedStyleSet,
++        col_area: &LayoutRect,
++        y_start: f64,
++        start_line: usize,
++        end_line: usize,
++        section_index: usize,
++        para_index: usize,
++        cell_ctx: Option<CellContext>,
++        suppress_column_top_vpos_fallback: bool,
++        is_last_cell_para: bool,
++        first_line_x_offset: f64,
++        multi_col_width_hu: Option<i32>,
++        para: Option<&Paragraph>,
++        bin_data_content: Option<&[BinDataContent]>,
++        wrap_anchor: Option<&crate::renderer::pagination::WrapAnchorRef>,
++        physical_frame_rows: bool,
++        vertical_spacing: Option<ParagraphVerticalSpacing>,
+     ) -> f64 {
+         let mut y = y_start;
+         let end = end_line.min(composed.lines.len());
