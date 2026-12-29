@@ -1,0 +1,23 @@
+diff --git a/src/renderer/svg.rs b/src/renderer/svg.rs
+index c68009a9..9fa532b7 100644
+--- a/src/renderer/svg.rs
++++ b/src/renderer/svg.rs
+@@ -4207,6 +4207,18 @@ impl Renderer for SvgRenderer {
+                     Some(stroke) => attrs_for_cluster(cluster_str, "none") + stroke,
+                     None => attrs_for_cluster(cluster_str, &color),
+                 };
++                // [001mall] 전각 칸의 여는 따옴표는 칸 오른쪽 끝에 맞춘다. 전각 글꼴이 깔려 있으면
++                // 자리가 같고, 좁은 대체 글꼴이면 칸 왼쪽에 떨어져 「“ 12”」로 벌어지던 것이 붙는다
++                // (나라장터 R26BK01769908 5쪽 · R26BK01779744 4쪽). 칸은 전각 아니면 반각 아래다.
++                let quote_cell = glyph_advance(*char_idx, cluster_str).min(font_size * ratio);
++                let (char_x, common_attrs) = if matches!(cluster_str, "\u{2018}" | "\u{201C}")
++                    && length_attrs.is_empty()
++                    && quote_cell > font_size * ratio * 0.7
++                {
++                    (char_x + quote_cell, common_attrs + " text-anchor=\"end\"")
++                } else {
++                    (char_x, common_attrs)
++                };
+                 let glyph_text = pua_glyph::display(&source_coverage, cluster_str, style);
+                 let skew = italic_face(cluster_str)
+                     .filter(|face| !face.slanted)

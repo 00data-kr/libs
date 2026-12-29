@@ -1,15 +1,14 @@
 diff --git a/src/renderer/layout.rs b/src/renderer/layout.rs
-index 6ee65a45..d0028d94 100644
+index 4383ccf5..af72c812 100644
 --- a/src/renderer/layout.rs
 +++ b/src/renderer/layout.rs
-@@ -16220,6 +16220,33 @@ impl LayoutEngine {
+@@ -20172,6 +20172,32 @@ impl LayoutEngine {
                              preceding_topbottom_band_height_px(para, *control_index, self.dpi)
                          })
                          .unwrap_or(0.0);
-+                // [001mall] 문단 기준 글앞으로·글뒤로 표의 세로 오프셋은 **앵커 줄**(표 제어
-+                // 문자가 실린 저장 줄)에서 잰다 — 자리차지 표의 #6860 과 같은 규칙이다.
-+                // 흐름을 예약하지 않으니 #6879 의 TAC 형제 게이트는 필요 없다. 문단 첫 줄로
-+                // 재면 여러 줄 본문 중간에 앵커된 안내 상자가 위로 올라가 본문을 덮었다
++                // [001mall] 문단 기준 글앞으로·글뒤로 표의 세로 오프셋도 **앵커 줄**에서 잰다
++                // (자리차지 표의 #6860 과 같은 규칙 · 흐름을 예약하지 않아 #6879 게이트는 필요
++                // 없다). 문단 첫 줄로 재면 여러 줄 본문 끝에 앵커된 안내 상자가 본문을 덮는다
 +                // (나라장터 R26BK01774779 4쪽: 앵커 줄5 + vertOffset 3456 = 한컴 PDF 자리).
 +                let para_y = para_y
 +                    + paragraphs

@@ -1,0 +1,38 @@
+diff --git a/src/renderer/font_fallback.rs b/src/renderer/font_fallback.rs
+index 0235fbf9..e9d8b320 100644
+--- a/src/renderer/font_fallback.rs
++++ b/src/renderer/font_fallback.rs
+@@ -108,10 +108,17 @@ pub fn generic_fallback(font_family: &str) -> &'static str {
+ 
+ /// `generic_fallback` 에 굵기 힌트를 얹는다. bold 는 ExtraLight 를 제거한다 (#3772).
+ pub fn generic_fallback_for_weight(font_family: &str, bold: bool) -> String {
+-    let chain = generic_fallback(font_family);
++    let chain = without_emoji_faces(generic_fallback(font_family));
+     if bold {
+-        drop_noto_sans_kr_extralight(chain)
++        drop_noto_sans_kr_extralight(&chain)
+     } else {
+-        chain.to_string()
++        chain
+     }
+ }
++
++/// [001mall] 화면에 그릴 때는 이모지 글꼴을 이름으로 부르지 않는다. 부르면 브라우저가 ✔ ☑ ✉ 같은
++/// 글자 기호까지 색 이모지로 그린다(나라장터 R26BK01790359 5쪽 「(✔)」 · 한컴 PDF 는 검은 체크).
++/// 진짜 이모지는 브라우저의 시스템 대체가 그대로 찾는다.
++pub(super) fn without_emoji_faces(chain: &str) -> String {
++    chain.replace("'Segoe UI Emoji','Noto Emoji','Noto Color Emoji',", "")
++}
+diff --git a/src/renderer/mod.rs b/src/renderer/mod.rs
+index 97cf4017..e8a366f3 100644
+--- a/src/renderer/mod.rs
++++ b/src/renderer/mod.rs
+@@ -4587,7 +4587,7 @@ pub(crate) fn canvas_font_family_chain_for_selection(
+         return "sans-serif".to_string();
+     };
+ 
+-    let fallback = generic_fallback(primary);
++    let fallback = font_fallback::without_emoji_faces(generic_fallback(primary));
+     let mut family_names = Vec::new();
+     push_unique_family(&mut family_names, primary);
+     if explicit_glyph_fallbacks {

@@ -1,53 +1,15 @@
-diff --git a/src/renderer/svg.rs b/src/renderer/svg.rs
-index ef7da8b3..a00d3947 100644
---- a/src/renderer/svg.rs
-+++ b/src/renderer/svg.rs
-@@ -3155,6 +3155,32 @@ impl SvgRenderer {
-         ));
-     }
+diff --git a/src/renderer/mod.rs b/src/renderer/mod.rs
+index 85a7847b..97cf4017 100644
+--- a/src/renderer/mod.rs
++++ b/src/renderer/mod.rs
+@@ -4649,7 +4649,9 @@ pub(crate) enum EnclosedPua {
+ }
  
-+    /// [001mall] 동그라미 안 「인」(U+F0099). 한컴 PDF 의 크기 — 원 지름 0.92em, 글자 0.6em.
-+    fn draw_circled_in(&mut self, cx: f64, baseline_y: f64, style: &TextStyle, font_size: f64) {
-+        let color = color_to_svg(style.color);
-+        let font_family = if style.font_family.is_empty() {
-+            "sans-serif".to_string()
-+        } else {
-+            super::render_font_family_chain_for_weight(&style.font_family, false)
-+        };
-+        self.output.push_str(&format!(
-+            "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\"/>\n",
-+            cx,
-+            baseline_y - font_size * 0.36,
-+            font_size * 0.46,
-+            color,
-+            (font_size * 0.06).max(0.6),
-+        ));
-+        self.output.push_str(&format!(
-+            "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\" fill=\"{}\" text-anchor=\"middle\">인</text>\n",
-+            cx,
-+            baseline_y - font_size * 0.13,
-+            escape_xml(&font_family),
-+            font_size * 0.6,
-+            color,
-+        ));
-+    }
-+
-     /// 연결선은 `PathNode`로 보존되므로, 일반 `LineNode`와 같은 marker를 별도
-     /// 투명 기준선에 붙인다. SVG marker는 기준선 stroke와 독립적으로 정의된 색을
-     /// 사용한다. 따라서 경로 본문을 두 번 칠하지 않고도 시작/끝 모양을 유지한다.
-@@ -3527,6 +3553,15 @@ impl Renderer for SvgRenderer {
-                         continue;
-                     }
-                 }
-+                // [001mall] 한컴 전용 문자 U+F0099(동그라미 안 「인」 · 서식의 도장 자리)도 같은
-+                // 방식으로 원 + 「인」을 그린다. 유니코드에 같은 글자가 없어 두부로 나왔다
-+                // (나라장터 R26BK01787874 12쪽 「사용인감 : □」 · ㊞ 은 「印」이라 모양이 다르다).
-+                if cluster_str == "\u{F0099}" {
-+                    let adv = cluster_advance(*char_idx, cluster_str);
-+                    let cx = x + char_positions[*char_idx] + if adv > 0.0 { adv / 2.0 } else { font_size / 2.0 };
-+                    self.draw_circled_in(cx, y, style, font_size);
-+                    continue;
-+                }
-                 if let Some((cx, cy, rx, ry)) =
-                     super::legacy_hft_bullet_geometry(cluster_str, style)
-                 {
+ pub(crate) fn enclosed_pua(ch: char) -> Option<EnclosedPua> {
+-    if ch == '\u{F012B}' {
++    // [001mall] U+F0099 도 같은 타원 안 '인' 이다 — 서식의 도장 자리가 두부로 나왔다
++    // (나라장터 R26BK01787874 12쪽 「사용인감 : □」 · 한컴 PDF 는 타원 안 '인').
++    if matches!(ch, '\u{F012B}' | '\u{F0099}') {
+         return Some(EnclosedPua::CircledSeal);
+     }
+     boxed_pua_number(ch).map(EnclosedPua::BoxedNumber)

@@ -1,0 +1,41 @@
+diff --git a/src/renderer/char_overlap.rs b/src/renderer/char_overlap.rs
+index f0c3fab6..d3b49e35 100644
+--- a/src/renderer/char_overlap.rs
++++ b/src/renderer/char_overlap.rs
+@@ -112,7 +112,7 @@ impl Composition {
+             }
+         });
+         let owner_style = resolved_to_text_style(styles, host_id, 0);
+-        let characters = co
++        let mut characters = co
+             .chars
+             .iter()
+             .skip(usize::from(has_prefix))
+@@ -129,6 +129,18 @@ impl Composition {
+                 )
+             })
+             .collect::<Vec<_>>();
++        // [001mall] 원 · 사각 테두리 안의 원문자 ① ~ ⑳ 는 숫자만 그린다 — 테두리와 겹쳐 원이
++        // 둘로 보였다(나라장터 R26BK01781885 10쪽 · 한컴 PDF 는 원 하나에 숫자).
++        let mut spread = co.expansion == 0;
++        if matches!(co.border_type, 1..=4) {
++            if let [(ch, style)] = characters.as_slice() {
++                if ('\u{2460}'..='\u{2473}').contains(ch) {
++                    let digits = super::composer::char_overlap_display_text(*ch, true);
++                    spread |= digits.len() > 1;
++                    characters = digits.chars().map(|d| (d, style.clone())).collect();
++                }
++            }
++        }
+         if characters.len() > 9 {
+             return None;
+         }
+@@ -136,7 +148,7 @@ impl Composition {
+             border,
+             owner_style,
+             characters,
+-            spread: co.expansion == 0,
++            spread,
+             size_ratio: char_overlap_size_ratio(
+                 co.border_type,
+                 styles.char_overlap_inner_size(co.inner_char_size),
